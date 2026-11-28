@@ -1,0 +1,43 @@
+name: Refresh US options
+
+# One long-lived job refreshes every 10 min during NYSE hours (scripts/run_loop.py)
+# and re-dispatches itself when it times out. Cron only restarts a broken chain;
+# extra triggers queue behind the running job.
+on:
+  schedule:
+    - cron: '23 */4 * * *'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'loop | --once'
+        default: 'loop'
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: refresh-us
+  cancel-in-progress: false
+
+jobs:
+  loop:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Refresh loop
+        env:
+          PYTHONIOENCODING: utf-8
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/run_loop.py ${{ inputs.mode == '--once' && '--once' || '' }}
+      - name: Hand off to next run
+        if: always() && inputs.mode != '--once'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run refresh.yml --ref main

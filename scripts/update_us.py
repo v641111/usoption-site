@@ -1,0 +1,407 @@
+#!/usr/bin/env python3
+"""
+US equity / ETF option chains -> static JSON for usoption.zxcapitalgroup.com.
+
+Source: Yahoo Finance via yfinance (option chains carry the underlying quote,
+so no extra quote calls). IV and delta are recomputed from the bid/ask mid with
+Black-Scholes (Yahoo's own IV field is unreliable outside market hours).
+
+Output (all under OUT_DIR/data):
+  index.json        summary of every ticker (+ 30-day ATM IV history series)
+  t/<TICKER>.json   compact chain: OTM-ish strikes on every listed expiry
+  ivhist.json       {ticker: {date: [put_iv30, call_iv30]}} for IV percentile
+
+Expiries <= NEAR_DAYS are fetched every run; longer ones are cached for
+FAR_TTL minutes (they barely move intraday and this halves request count).
+"""
+import json, math, os, sys, time, pickle, threading
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from datetime import datetime, date, timedelta, timezone
+from zoneinfo import ZoneInfo
+
+import numpy as np
+import yfinance as yf
+
+sys.stdout.reconfigure(encoding="utf-8")
+ET = ZoneInfo("America/New_York")
+OUT = os.environ.get("OUT_DIR", "pub")
+CACHE = os.environ.get("CACHE_DIR", ".cache")
+NEAR_DAYS = 75
+FAR_TTL = 60          # minutes
+RATE = 0.04           # risk-free rate for BS
+MAX_STRIKES = 60      # per expiry & side, after the moneyness window
+WORKERS = int(os.environ.get("WORKERS", "4"))
+MIN_GAP = float(os.environ.get("MIN_GAP", "0.15"))   # seconds between Yahoo requests (all threads)
+_lock, _last = threading.Lock(), [0.0]
+
+
+def throttle():
+    """Global pacing: Yahoo starts answering 429 at roughly 20 req/s sustained."""
+    with _lock:
+        wait = _last[0] + MIN_GAP - time.time()
+        if wait > 0:
+            time.sleep(wait)
+        _last[0] = time.time()
+
+
+def yahoo(fn, tries=4):
+    last = None
+    for attempt in range(tries):
+        throttle()
+        try:
+            return fn()
+        except Exception as e:  # noqa: BLE001
+            last = e
+            rate = "Too Many Requests" in str(e) or "Rate" in type(e).__name__
+            time.sleep((15 if rate else 1.5) * (attempt + 1))
+    raise last
+
+# ticker, 中文名, 分组
+TICKERS = [
+    ("SPY", "标普500 ETF", "指数"), ("QQQ", "纳指100 ETF", "指数"), ("IWM", "罗素2000 ETF", "指数"),
+    ("DIA", "道指 ETF", "指数"), ("TQQQ", "3倍纳指 ETF", "指数"), ("SOXL", "3倍半导体 ETF", "指数"),
+    ("SMH", "半导体 ETF", "行业"), ("XLF", "金融 ETF", "行业"), ("XLE", "能源 ETF", "行业"),
+    ("XLK", "科技 ETF", "行业"), ("XBI", "生物科技 ETF", "行业"), ("ARKK", "ARK创新 ETF", "行业"),
+    ("TLT", "20年+美债 ETF", "商品债券"), ("HYG", "高收益债 ETF", "商品债券"), ("GLD", "黄金 ETF", "商品债券"),
+    ("SLV", "白银 ETF", "商品债券"), ("USO", "原油 ETF", "商品债券"), ("IBIT", "比特币 ETF", "商品债券"),
+    ("EEM", "新兴市场 ETF", "海外"), ("FXI", "中国大盘 ETF", "海外"), ("KWEB", "中概互联 ETF", "海外"),
+    ("AAPL", "苹果", "科技七巨头"), ("MSFT", "微软", "科技七巨头"), ("NVDA", "英伟达", "科技七巨头"),
+    ("AMZN", "亚马逊", "科技七巨头"), ("GOOGL", "谷歌", "科技七巨头"), ("META", "Meta", "科技七巨头"),
+    ("TSLA", "特斯拉", "科技七巨头"),
+    ("AVGO", "博通", "半导体"), ("AMD", "AMD", "半导体"), ("INTC", "英特尔", "半导体"), ("ARM", "ARM", "半导体"),
+    ("MU", "美光", "半导体"), ("TSM", "台积电", "半导体"), ("SNDK", "闪迪", "半导体"),
+    ("NFLX", "奈飞", "成长"), ("PLTR", "Palantir", "成长"), ("ORCL", "甲骨文", "成长"), ("CRM", "Salesforce", "成长"),
+    ("UBER", "Uber", "成长"), ("COIN", "Coinbase", "成长"), ("MSTR", "Strategy", "成长"),
+    ("HOOD", "Robinhood", "成长"), ("SOFI", "SoFi", "成长"), ("PYPL", "PayPal", "成长"), ("BE", "Bloom Energy", "成长"),
+    ("JPM", "摩根大通", "价值"), ("BAC", "美国银行", "价值"), ("V", "Visa", "价值"), ("XOM", "埃克森美孚", "价值"),
+    ("KO", "可口可乐", "价值"), ("WMT", "沃尔玛", "价值"), ("COST", "Costco", "价值"), ("UNH", "联合健康", "价值"),
+    ("LLY", "礼来", "价值"), ("DIS", "迪士尼", "价值"), ("BA", "波音", "价值"), ("NKE", "耐克", "价值"),
+    ("BABA", "阿里巴巴", "中概"), ("PDD", "拼多多", "中概"),
+]
+ETF_GROUPS = {"指数", "行业", "商品债券", "海外"}
+
+
+# ─────────────── math ───────────────
+def ncdf(x):
+    x = np.asarray(x, dtype=float)
+    # Abramowitz-Stegun, vectorised
+    t = 1 / (1 + 0.2316419 * np.abs(x))
+    d = 0.3989422804 * np.exp(-x * x / 2)
+    p = d * t * (0.319381530 + t * (-0.356563782 + t * (1.781477937 + t * (-1.821255978 + t * 1.330274429))))
+    return np.where(x > 0, 1 - p, p)
+
+
+def bs_price(S, K, T, v, is_put, q):
+    sq = v * np.sqrt(T)
+    d1 = (np.log(S / K) + (RATE - q + v * v / 2) * T) / sq
+    d2 = d1 - sq
+    df, dq = np.exp(-RATE * T), np.exp(-q * T)
+    call = S * dq * ncdf(d1) - K * df * ncdf(d2)
+    put = K * df * ncdf(-d2) - S * dq * ncdf(-d1)
+    return np.where(is_put, put, call), d1
+
+
+def implied_vol(S, K, T, price, is_put, q):
+    """Vectorised bisection. Returns (iv, delta); nan where no solution."""
+    lo = np.full_like(K, 0.005)
+    hi = np.full_like(K, 6.0)
+    for _ in range(60):
+        mid = (lo + hi) / 2
+        p, _ = bs_price(S, K, T, mid, is_put, q)
+        hi = np.where(p > price, mid, hi)
+        lo = np.where(p > price, lo, mid)
+    iv = (lo + hi) / 2
+    pmin, _ = bs_price(S, K, T, np.full_like(K, 0.005), is_put, q)
+    pmax, _ = bs_price(S, K, T, np.full_like(K, 6.0), is_put, q)
+    bad = (price <= pmin + 1e-6) | (price >= pmax - 1e-6) | ~np.isfinite(price) | (price <= 0)
+    iv = np.where(bad, np.nan, iv)
+    _, d1 = bs_price(S, K, T, np.where(bad, 0.3, iv), is_put, q)
+    dq = np.exp(-q * T)
+    delta = np.where(is_put, dq * (ncdf(d1) - 1), dq * ncdf(d1))
+    delta = np.where(bad, np.nan, delta)
+    return iv, delta
+
+
+def third_friday(y, m):
+    d = date(y, m, 15)
+    return d + timedelta(days=(4 - d.weekday()) % 7)
+
+
+def exp_kind(d, today):
+    if (d - today).days > 365:
+        return "L"                      # LEAPS
+    return "M" if d == third_friday(d.year, d.month) or d == third_friday(d.year, d.month) - timedelta(days=1) else "W"
+
+
+def num(x, nd=None):
+    try:
+        x = float(x)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(x):
+        return None
+    return round(x, nd) if nd is not None else x
+
+
+# ─────────────── fetch ───────────────
+def cache_get(key, ttl_min):
+    p = os.path.join(CACHE, key + ".pkl")
+    if os.path.exists(p) and time.time() - os.path.getmtime(p) < ttl_min * 60:
+        with open(p, "rb") as f:
+            return pickle.load(f)
+    return None
+
+
+def cache_put(key, obj):
+    os.makedirs(CACHE, exist_ok=True)
+    with open(os.path.join(CACHE, key + ".pkl"), "wb") as f:
+        pickle.dump(obj, f)
+
+
+def fetch_chain(tobj, tk, exp, ttl):
+    key = f"{tk}_{exp}"
+    if ttl:
+        hit = cache_get(key, ttl)
+        if hit is not None:
+            return hit
+    oc = yahoo(lambda: tobj.option_chain(exp))
+    cols = ["strike", "bid", "ask", "lastPrice", "volume", "openInterest"]
+    obj = {"puts": oc.puts[cols].copy(), "calls": oc.calls[cols].copy(), "u": dict(oc.underlying or {})}
+    cache_put(key, obj)
+    return obj
+
+
+def earnings_for(tk, grp):
+    if grp in ETF_GROUPS:
+        return None, None
+    hit = cache_get(f"cal_{tk}", 12 * 60)
+    if hit is not None:
+        return hit
+    er = ex = None
+    try:
+        cal = yahoo(lambda: yf.Ticker(tk).calendar, tries=2) or {}
+        e = cal.get("Earnings Date")
+        if isinstance(e, (list, tuple)) and e:
+            er = str(e[0])
+        elif e:
+            er = str(e)
+        if cal.get("Ex-Dividend Date"):
+            ex = str(cal.get("Ex-Dividend Date"))
+    except Exception:  # noqa: BLE001
+        pass
+    today = datetime.now(ET).date().isoformat()
+    if er and er[:10] < today:
+        er = None                      # Yahoo returns the last report until the next date is set
+    cache_put(f"cal_{tk}", (er, ex))
+    return er, ex
+
+
+def hist_vol(tickers):
+    hit = cache_get("hv", 12 * 60)
+    if hit is not None:
+        return hit
+    out = {}
+    try:
+        df = yf.download(tickers, period="1y", interval="1d", auto_adjust=True, progress=False, threads=True)["Close"]
+        for tk in tickers:
+            if tk not in df:
+                continue
+            s = df[tk].dropna()
+            r = np.log(s / s.shift(1)).dropna().values
+            if len(r) < 25:
+                continue
+            hv = lambda n: float(np.std(r[-n:], ddof=1) * math.sqrt(252)) if len(r) >= n else None  # noqa: E731
+            closes = s.values
+            out[tk] = {"hv20": hv(20), "hv60": hv(60), "hv252": hv(min(252, len(r))),
+                       "hi52": float(np.max(closes)), "lo52": float(np.min(closes)),
+                       "spark": [round(float(x), 2) for x in closes[-60:]]}
+    except Exception as e:  # noqa: BLE001
+        print("hv download failed:", e, flush=True)
+    cache_put("hv", out)
+    return out
+
+
+def process_ticker(tk, name, grp, now_et):
+    today = now_et.date()
+    t0 = time.time()
+    tobj = yf.Ticker(tk)
+    exps = list(yahoo(lambda: tobj.options))
+    if not exps:
+        raise RuntimeError("no expiries")
+    rows, exp_meta, und = [], [], {}
+    for exp in exps:
+        d = date.fromisoformat(exp)
+        days = (d - today).days
+        if days < 0:
+            continue
+        ch = fetch_chain(tobj, tk, exp, 0 if days <= NEAR_DAYS else FAR_TTL)
+        if ch["u"].get("regularMarketPrice"):
+            und = ch["u"] if not und or days <= NEAR_DAYS else und
+        exp_meta.append((exp, days, ch))
+    S = num(und.get("regularMarketPrice"))
+    if not S:
+        raise RuntimeError("no spot")
+    q = num(und.get("trailingAnnualDividendYield")) or 0.0
+    q = min(max(q, 0.0), 0.15)
+    out_exps = []
+    for ei, (exp, days, ch) in enumerate(exp_meta):
+        close = datetime(*map(int, exp.split("-")), 16, 0, tzinfo=ET)
+        T = max((close - now_et).total_seconds() / (365 * 86400), 0.5 / 365)
+        kind = exp_kind(date.fromisoformat(exp), today)
+        n_before = len(rows)
+        for side, df in (("P", ch["puts"]), ("C", ch["calls"])):
+            if df is None or not len(df):
+                continue
+            K = df["strike"].values.astype(float)
+            keep = (K <= S * 1.15) & (K >= S * 0.35) if side == "P" else (K >= S * 0.85) & (K <= S * 2.0)
+            df = df[keep]
+            if not len(df):
+                continue
+            K = df["strike"].values.astype(float)
+            if len(K) > MAX_STRIKES:
+                # dense $1 grids (SPY/QQQ weeklies): keep a rounder strike step
+                for step in (1, 2, 2.5, 5, 10, 25, 50, 100):
+                    on = np.isclose(np.mod(K, step), 0) | np.isclose(np.mod(K, step), step)
+                    if on.sum() <= MAX_STRIKES:
+                        break
+                near = np.argsort(np.abs(K - S))[:4]
+                on[near] = True
+                df = df[on]
+                K = df["strike"].values.astype(float)
+            bid = np.nan_to_num(df["bid"].values.astype(float))
+            ask = np.nan_to_num(df["ask"].values.astype(float))
+            lastp = np.nan_to_num(df["lastPrice"].values.astype(float))
+            vol = np.nan_to_num(df["volume"].values.astype(float))
+            oi = np.nan_to_num(df["openInterest"].values.astype(float))
+            mid = np.where((bid > 0) & (ask > 0), (bid + ask) / 2, np.where(bid > 0, bid, lastp))
+            is_put = np.full(len(K), side == "P")
+            iv, delta = implied_vol(S, K, T, mid, is_put, q)
+            for i in range(len(K)):
+                # sellers need a bid; skip far tails (|delta| < 1%) and deep ITM (> 70%)
+                if bid[i] <= 0:
+                    continue
+                dl = delta[i]
+                if np.isfinite(dl) and (abs(dl) < 0.01 or abs(dl) > 0.70):
+                    continue
+                rows.append([ei, side, num(K[i], 4), num(bid[i], 3), num(ask[i], 3), num(lastp[i], 3),
+                             int(vol[i]), int(oi[i]), num(iv[i], 4), num(delta[i], 4)])
+        out_exps.append([exp, days, kind, len(rows) - n_before])
+    er, ex = earnings_for(tk, grp)
+    prev = num(und.get("regularMarketPreviousClose"))
+    mt = und.get("regularMarketTime")
+    qt = datetime.fromtimestamp(int(mt), ET).isoformat(timespec="minutes") if mt else None
+    data = {"t": tk, "name": name, "grp": grp, "long": und.get("longName") or und.get("shortName") or tk,
+            "updated": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "spot": {"price": S, "prev": prev, "time": qt, "state": und.get("marketState")},
+            "q": round(q, 4), "earn": er, "exdiv": ex, "exps": out_exps, "c": rows}
+    print(f"  {tk:6s} {len(out_exps):2d} exp {len(rows):5d} rows  {time.time()-t0:4.1f}s", flush=True)
+    return data
+
+
+def atm_iv30(data, side):
+    """30-calendar-day ATM IV, linear in days between the bracketing expiries."""
+    S = data["spot"]["price"]
+    pts = []
+    for ei, e in enumerate(data["exps"]):
+        days = e[1]
+        if days < 3:
+            continue
+        cs = [r for r in data["c"] if r[0] == ei and r[1] == side and r[8]]
+        if len(cs) < 2:
+            continue
+        cs.sort(key=lambda r: abs(r[2] - S))
+        iv = (cs[0][8] + cs[1][8]) / 2
+        pts.append((days, iv))
+    if not pts:
+        return None
+    pts.sort()
+    for (d0, v0), (d1, v1) in zip(pts, pts[1:]):
+        if d0 <= 30 <= d1:
+            return round(v0 + (v1 - v0) * (30 - d0) / (d1 - d0), 4) if d1 > d0 else v0
+    return round(min(pts, key=lambda p: abs(p[0] - 30))[1], 4)
+
+
+def clean(o):
+    if isinstance(o, float):
+        return o if math.isfinite(o) else None
+    if isinstance(o, dict):
+        return {k: clean(v) for k, v in o.items()}
+    if isinstance(o, (list, tuple)):
+        return [clean(v) for v in o]
+    return o
+
+
+def dump(path, obj, indent=None):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(clean(obj), f, ensure_ascii=False, separators=(",", ":") if indent is None else None,
+                  indent=indent, allow_nan=False)
+    os.replace(tmp, path)
+
+
+def main():
+    now_et = datetime.now(ET)
+    only = set(sys.argv[1:])
+    todo = [x for x in TICKERS if not only or x[0] in only]
+    print(f"scrape {len(todo)} tickers @ {now_et:%Y-%m-%d %H:%M} ET", flush=True)
+    t0 = time.time()
+    hv = hist_vol([x[0] for x in TICKERS])
+    results, fails = {}, []
+    with ThreadPoolExecutor(WORKERS) as ex:
+        futs = {ex.submit(process_ticker, tk, nm, g, now_et): tk for tk, nm, g in todo}
+        for fu in as_completed(futs):
+            tk = futs[fu]
+            try:
+                results[tk] = fu.result()
+            except Exception as e:  # noqa: BLE001
+                fails.append(tk)
+                print(f"  {tk} FAILED: {e}", flush=True)
+    if len(results) < max(1, len(todo) // 2):
+        print(f"too many failures ({len(fails)}), keep previous data", flush=True)
+        sys.exit(1)
+
+    hist_path = os.path.join(OUT, "data", "ivhist.json")
+    try:
+        with open(hist_path, encoding="utf-8") as f:
+            hist = json.load(f)
+    except Exception:  # noqa: BLE001
+        hist = {}
+    idx_path = os.path.join(OUT, "data", "index.json")
+    try:
+        with open(idx_path, encoding="utf-8") as f:
+            prev_idx = {x["t"]: x for x in json.load(f).get("tickers", [])}
+    except Exception:  # noqa: BLE001
+        prev_idx = {}
+
+    summary = []
+    for tk, nm, g in TICKERS:
+        d = results.get(tk)
+        if d is None:
+            if tk in prev_idx:
+                summary.append(prev_idx[tk])   # keep stale entry; its chain file is untouched
+            continue
+        dump(os.path.join(OUT, "data", "t", f"{tk}.json"), d)
+        ivp, ivc = atm_iv30(d, "P"), atm_iv30(d, "C")
+        td = (d["spot"]["time"] or now_et.isoformat())[:10]
+        if date.fromisoformat(td).weekday() < 5 and (ivp or ivc):
+            hist.setdefault(tk, {})[td] = [ivp, ivc]
+        h = hist.get(tk, {})
+        ser = [[k, *h[k]] for k in sorted(h)][-260:]
+        hvx = hv.get(tk, {})
+        summary.append({"t": tk, "name": nm, "grp": g, "long": d["long"], "spot": d["spot"],
+                        "iv30": [ivp, ivc], "ivSeries": ser, "earn": d["earn"], "exdiv": d["exdiv"],
+                        "hv20": hvx.get("hv20"), "hv60": hvx.get("hv60"), "hi52": hvx.get("hi52"),
+                        "lo52": hvx.get("lo52"), "spark": hvx.get("spark"),
+                        "nExp": len(d["exps"]), "nC": len(d["c"]),
+                        "lastExp": d["exps"][-1][0] if d["exps"] else None, "updated": d["updated"]})
+    dump(hist_path, hist)
+    times = [s["spot"]["time"] for s in summary if s.get("spot", {}).get("time")]
+    dump(idx_path, {"updated": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                    "quoteTime": max(times) if times else None, "failed": fails,
+                    "tickers": summary}, indent=None)
+    print(f"done {len(results)} ok / {len(fails)} failed in {time.time()-t0:.0f}s", flush=True)
+
+
+if __name__ == "__main__":
+    main()
