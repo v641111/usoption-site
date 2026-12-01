@@ -351,28 +351,32 @@ th.nos{cursor:default}
   .gsel .chip{flex-shrink:0}
   .mstat{margin-left:0}
 }
+
+.ndrop{position:relative;display:inline-block}
+.ndrop .ndt{color:#94a3b8;font-size:13px;font-weight:500;cursor:default;white-space:nowrap;transition:color .2s}
+.ndrop .ndt i{font-style:normal;font-size:9px;margin-left:4px;opacity:.75}
+.ndrop:hover .ndt,.ndrop:focus-within .ndt{color:#00dc82}
+.ndrop::after{content:"";position:absolute;top:100%;left:0;right:0;height:12px}
+.ndm{position:absolute;top:calc(100% + 11px);left:50%;transform:translateX(-50%) translateY(-5px);
+min-width:178px;background:#0d1117;border:1px solid #1e2636;border-radius:11px;padding:6px;
+box-shadow:0 14px 38px rgba(0,0,0,.55);opacity:0;visibility:hidden;
+transition:opacity .16s,transform .16s,visibility .16s;z-index:200}
+.ndrop:hover .ndm,.ndrop:focus-within .ndm{opacity:1;visibility:visible;transform:translateX(-50%) translateY(0)}
+.ndm a{display:block;padding:9px 13px;border-radius:8px;font-size:13px;color:#94a3b8;
+white-space:nowrap;text-decoration:none;transition:background .15s,color .15s}
+.ndm a:hover{background:rgba(0,220,130,.1);color:#00dc82}
+.ndm a.ndcur{color:#00dc82;font-weight:700;background:rgba(0,220,130,.07)}
+.mmenu .ndgrp{display:block;padding:10px 0 4px;font-size:10px;letter-spacing:.09em;
+text-transform:uppercase;color:#64748b}
+@media(max-width:768px){.ndrop{display:none!important}}
 </style></head><body>
 
 <nav class="nav"><div class="nav-in">
   <a href="https://zxcapitalgroup.com/" class="logo"><span class="logo-i">ZX</span>ZX Capital</a>
-  <div class="nlinks">
-    <a href="https://zxcapitalgroup.com/etf/">ETF</a>
-    <a href="https://zxcapitalgroup.com/stock/">Stocks</a>
-    <a href="https://lof.zxcapitalgroup.com/">LOF套利</a>
-    <a href="https://options.zxcapitalgroup.com/">A股期权</a>
-    <span class="cur">美股期权</span>
-    <a href="https://zxcapitalgroup.com/calculator/">Tools</a>
-  </div>
+  <div class="nlinks"><a href="https://zxcapitalgroup.com/etf/">ETF</a><a href="https://zxcapitalgroup.com/stock/">Stocks</a><a href="https://zxcapitalgroup.com/crypto/">Crypto</a><span class="ndrop" tabindex="0"><span class="ndt">筛选器<i>&#9662;</i></span><span class="ndm"><a href="https://zxcapitalgroup.com/valuation/">估值看板</a><a href="https://options.zxcapitalgroup.com/">A股期权</a><a href="https://usoption.zxcapitalgroup.com/" class="ndcur">美股期权</a><a href="https://lof.zxcapitalgroup.com/">LOF套利</a></span></span><a href="https://zxcapitalgroup.com/calculator/">Tools</a></div>
   <button class="mbtn" aria-label="菜单" onclick="document.getElementById('mm').classList.toggle('open')">☰</button>
 </div>
-<div id="mm" class="mmenu">
-  <a href="https://zxcapitalgroup.com/etf/">ETF</a>
-  <a href="https://zxcapitalgroup.com/stock/">Stocks</a>
-  <a href="https://lof.zxcapitalgroup.com/">LOF套利</a>
-  <a href="https://options.zxcapitalgroup.com/">A股期权</a>
-  <span class="cur">美股期权</span>
-  <a href="https://zxcapitalgroup.com/calculator/">Tools</a>
-</div></nav>
+<div id="mm" class="mmenu"><a href="https://zxcapitalgroup.com/etf/">ETF</a><a href="https://zxcapitalgroup.com/stock/">Stocks</a><a href="https://zxcapitalgroup.com/crypto/">Crypto</a><span class="ndgrp">筛选器</span><a href="https://zxcapitalgroup.com/valuation/">估值看板</a><a href="https://options.zxcapitalgroup.com/">A股期权</a><a href="https://usoption.zxcapitalgroup.com/" class="ndcur">美股期权</a><a href="https://lof.zxcapitalgroup.com/">LOF套利</a><a href="https://zxcapitalgroup.com/calculator/">Tools</a></div></nav>
 
 <div class="wrap">
 <section class="hero">
