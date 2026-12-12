@@ -27,7 +27,7 @@ ET = ZoneInfo("America/New_York")
 STEP_MIN = 10
 MAX_RUNTIME = timedelta(hours=5, minutes=45)
 PUB = "pub"
-SITE_FILES = ["index.html", "CNAME", "favicon.svg"]
+SITE_FILES = ["index.html", "CNAME", "favicon.svg", "robots.txt", "sitemap.xml", "BingSiteAuth.xml", "dc08cf7b03fd7402bd8a1b15c26eb832.txt"]
 HOLIDAYS = {
     "2026-01-01", "2026-01-19", "2026-02-16", "2026-04-03", "2026-05-25", "2026-06-19", "2026-07-03",
     "2026-09-07", "2026-11-26", "2026-12-25",
