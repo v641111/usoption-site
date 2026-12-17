@@ -64,6 +64,8 @@ TICKERS = [
     ("XLK", "科技 ETF", "行业"), ("XBI", "生物科技 ETF", "行业"), ("ARKK", "ARK创新 ETF", "行业"),
     ("TLT", "20年+美债 ETF", "商品债券"), ("HYG", "高收益债 ETF", "商品债券"), ("GLD", "黄金 ETF", "商品债券"),
     ("SLV", "白银 ETF", "商品债券"), ("USO", "原油 ETF", "商品债券"), ("IBIT", "比特币 ETF", "商品债券"),
+    ("JEPQ", "摩根纳指备兑收益 ETF", "收益型"), ("JEPI", "摩根标普备兑收益 ETF", "收益型"),
+    ("QQQI", "NEOS 纳指备兑收益 ETF", "收益型"), ("SPYI", "NEOS 标普备兑收益 ETF", "收益型"),
     ("EEM", "新兴市场 ETF", "海外"), ("FXI", "中国大盘 ETF", "海外"), ("KWEB", "中概互联 ETF", "海外"),
     ("AAPL", "苹果", "科技七巨头"), ("MSFT", "微软", "科技七巨头"), ("NVDA", "英伟达", "科技七巨头"),
     ("AMZN", "亚马逊", "科技七巨头"), ("GOOGL", "谷歌", "科技七巨头"), ("META", "Meta", "科技七巨头"),
@@ -78,7 +80,7 @@ TICKERS = [
     ("LLY", "礼来", "价值"), ("DIS", "迪士尼", "价值"), ("BA", "波音", "价值"), ("NKE", "耐克", "价值"),
     ("BABA", "阿里巴巴", "中概"), ("PDD", "拼多多", "中概"),
 ]
-ETF_GROUPS = {"指数", "行业", "商品债券", "海外"}
+ETF_GROUPS = {"指数", "行业", "收益型", "商品债券", "海外"}
 
 
 # ─────────────── math ───────────────
@@ -221,6 +223,21 @@ def hist_vol(tickers):
     return out
 
 
+def ttm_yield(tobj, tk, S):
+    """Trailing 12-month distributions / spot, for funds whose chain carries no
+    yield (Yahoo leaves it blank for the covered-call income ETFs)."""
+    hit = cache_get(f"div_{tk}", 12 * 60)
+    if hit is None:
+        try:
+            dv = yahoo(lambda: tobj.dividends, tries=2)
+            cut = dv.index[-1] - timedelta(days=365) if len(dv) else None
+            hit = float(dv[dv.index > cut].sum()) if cut is not None else 0.0
+        except Exception:  # noqa: BLE001
+            hit = 0.0
+        cache_put(f"div_{tk}", hit)
+    return hit / S if hit and S else None
+
+
 def process_ticker(tk, name, grp, now_et):
     today = now_et.date()
     t0 = time.time()
@@ -242,6 +259,8 @@ def process_ticker(tk, name, grp, now_et):
     if not S:
         raise RuntimeError("no spot")
     q = num(und.get("trailingAnnualDividendYield")) or 0.0
+    if not q and grp in ETF_GROUPS:
+        q = (ttm_yield(tobj, tk, S) or 0.0)
     q = min(max(q, 0.0), 0.15)
     out_exps = []
     for ei, (exp, days, ch) in enumerate(exp_meta):
