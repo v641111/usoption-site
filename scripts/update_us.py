@@ -56,30 +56,25 @@ def yahoo(fn, tries=4):
             time.sleep((15 if rate else 1.5) * (attempt + 1))
     raise last
 
-# ticker, 中文名, 分组
-TICKERS = [
-    ("SPY", "标普500 ETF", "指数"), ("QQQ", "纳指100 ETF", "指数"), ("IWM", "罗素2000 ETF", "指数"),
-    ("DIA", "道指 ETF", "指数"), ("TQQQ", "3倍纳指 ETF", "指数"), ("SOXL", "3倍半导体 ETF", "指数"),
-    ("SMH", "半导体 ETF", "行业"), ("XLF", "金融 ETF", "行业"), ("XLE", "能源 ETF", "行业"),
-    ("XLK", "科技 ETF", "行业"), ("XBI", "生物科技 ETF", "行业"), ("ARKK", "ARK创新 ETF", "行业"),
-    ("TLT", "20年+美债 ETF", "商品债券"), ("HYG", "高收益债 ETF", "商品债券"), ("GLD", "黄金 ETF", "商品债券"),
-    ("SLV", "白银 ETF", "商品债券"), ("USO", "原油 ETF", "商品债券"), ("IBIT", "比特币 ETF", "商品债券"),
-    ("JEPQ", "摩根纳指备兑收益 ETF", "收益型"), ("JEPI", "摩根标普备兑收益 ETF", "收益型"),
-    ("QQQI", "NEOS 纳指备兑收益 ETF", "收益型"), ("SPYI", "NEOS 标普备兑收益 ETF", "收益型"),
-    ("EEM", "新兴市场 ETF", "海外"), ("FXI", "中国大盘 ETF", "海外"), ("KWEB", "中概互联 ETF", "海外"),
-    ("AAPL", "苹果", "科技七巨头"), ("MSFT", "微软", "科技七巨头"), ("NVDA", "英伟达", "科技七巨头"),
-    ("AMZN", "亚马逊", "科技七巨头"), ("GOOGL", "谷歌", "科技七巨头"), ("META", "Meta", "科技七巨头"),
-    ("TSLA", "特斯拉", "科技七巨头"),
-    ("AVGO", "博通", "半导体"), ("AMD", "AMD", "半导体"), ("INTC", "英特尔", "半导体"), ("ARM", "ARM", "半导体"),
-    ("MU", "美光", "半导体"), ("TSM", "台积电", "半导体"), ("SNDK", "闪迪", "半导体"),
-    ("NFLX", "奈飞", "成长"), ("PLTR", "Palantir", "成长"), ("ORCL", "甲骨文", "成长"), ("CRM", "Salesforce", "成长"),
-    ("UBER", "Uber", "成长"), ("COIN", "Coinbase", "成长"), ("MSTR", "Strategy", "成长"),
-    ("HOOD", "Robinhood", "成长"), ("SOFI", "SoFi", "成长"), ("PYPL", "PayPal", "成长"), ("BE", "Bloom Energy", "成长"),
-    ("JPM", "摩根大通", "价值"), ("BAC", "美国银行", "价值"), ("V", "Visa", "价值"), ("XOM", "埃克森美孚", "价值"),
-    ("KO", "可口可乐", "价值"), ("WMT", "沃尔玛", "价值"), ("COST", "Costco", "价值"), ("UNH", "联合健康", "价值"),
-    ("LLY", "礼来", "价值"), ("DIS", "迪士尼", "价值"), ("BA", "波音", "价值"), ("NKE", "耐克", "价值"),
-    ("BABA", "阿里巴巴", "中概"), ("PDD", "拼多多", "中概"),
-]
+# 分组 -> "代码 中文名|..."; a ticker added here appears on the next run
+TICKERS = [(t, n, g) for g, names in {
+    "指数": "SPY 标普500 ETF|QQQ 纳指100 ETF|IWM 罗素2000 ETF|DIA 道指 ETF|TQQQ 3倍纳指 ETF|SQQQ 3倍做空纳指 ETF|SOXL 3倍半导体 ETF|TNA 3倍罗素2000 ETF",
+    "行业": "SMH 半导体 ETF|XLF 金融 ETF|XLE 能源 ETF|XLK 科技 ETF|XLV 医疗 ETF|XLI 工业 ETF|XLU 公用事业 ETF|XLP 必需消费 ETF|XLY 可选消费 ETF"
+          "|IGV 软件 ETF|XBI 生物科技 ETF|KRE 区域银行 ETF|XOP 油气开采 ETF|GDX 金矿 ETF|URA 铀矿 ETF|IYR 房地产 ETF|ITB 住宅建筑 ETF|ARKK ARK创新 ETF",
+    "商品债券": "TLT 20年+美债 ETF|IEF 7-10年美债 ETF|HYG 高收益债 ETF|LQD 投资级公司债 ETF|GLD 黄金 ETF|SLV 白银 ETF|USO 原油 ETF|UNG 天然气 ETF|IBIT 比特币 ETF|ETHA 以太坊 ETF",
+    "收益型": "JEPQ 摩根纳指备兑收益 ETF|JEPI 摩根标普备兑收益 ETF|QQQI NEOS 纳指备兑收益 ETF|SPYI NEOS 标普备兑收益 ETF",
+    "海外": "EEM 新兴市场 ETF|EFA 发达市场 ETF|FXI 中国大盘 ETF|KWEB 中概互联 ETF|EWZ 巴西 ETF|EWY 韩国 ETF|EWJ 日本 ETF",
+    "科技七巨头": "AAPL 苹果|MSFT 微软|NVDA 英伟达|AMZN 亚马逊|GOOGL 谷歌|META Meta|TSLA 特斯拉",
+    "半导体": "AVGO 博通|AMD AMD|INTC 英特尔|ARM ARM|MU 美光|TSM 台积电|SNDK 闪迪|QCOM 高通|TXN 德州仪器|AMAT 应用材料|LRCX 泛林|KLAC 科磊|ASML 阿斯麦|MRVL 迈威尔|ON 安森美|WDC 西部数据",
+    "AI基建": "SMCI 超微电脑|DELL 戴尔|ANET Arista|CSCO 思科|VRT 维谛技术|CRWV CoreWeave|NBIS Nebius|IREN IREN|GEV GE Vernova|VST Vistra|CEG 星座能源|OKLO Oklo|BE Bloom Energy",
+    "成长": "NFLX 奈飞|PLTR Palantir|ORCL 甲骨文|CRM Salesforce|ADBE Adobe|NOW ServiceNow|SNOW Snowflake|CRWD CrowdStrike|PANW Palo Alto|NET Cloudflare|DDOG Datadog|SHOP Shopify|UBER Uber|ABNB 爱彼迎"
+          "|COIN Coinbase|MSTR Strategy|HOOD Robinhood|SOFI SoFi|PYPL PayPal|AFRM Affirm|APP AppLovin|RDDT Reddit|RBLX Roblox|DKNG DraftKings|CVNA Carvana|RKLB Rocket Lab|ASTS AST SpaceMobile|IONQ IonQ|HIMS Hims & Hers|RIVN Rivian",
+    "金融": "JPM 摩根大通|BAC 美国银行|WFC 富国银行|C 花旗|GS 高盛|MS 摩根士丹利|SCHW 嘉信理财|V Visa|MA 万事达|AXP 美国运通|BRK-B 伯克希尔B",
+    "消费": "KO 可口可乐|PEP 百事|PG 宝洁|WMT 沃尔玛|COST Costco|TGT 塔吉特|HD 家得宝|MCD 麦当劳|SBUX 星巴克|CMG 墨式烧烤 Chipotle|NKE 耐克|LULU 露露乐檬|DIS 迪士尼",
+    "医药": "UNH 联合健康|LLY 礼来|NVO 诺和诺德|JNJ 强生|PFE 辉瑞|MRK 默沙东|ABBV 艾伯维|MRNA Moderna",
+    "能源工业": "XOM 埃克森美孚|CVX 雪佛龙|OXY 西方石油|BA 波音|CAT 卡特彼勒|GE GE航空航天|F 福特|GM 通用汽车|DAL 达美航空|CCL 嘉年华邮轮",
+    "中概": "BABA 阿里巴巴|PDD 拼多多|JD 京东|BIDU 百度|NIO 蔚来|LI 理想汽车|XPEV 小鹏汽车|BILI 哔哩哔哩|FUTU 富途|TCOM 携程",
+}.items() for t, n in (x.split(" ", 1) for x in names.split("|"))]
 ETF_GROUPS = {"指数", "行业", "收益型", "商品债券", "海外"}
 
 
