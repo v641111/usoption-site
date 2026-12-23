@@ -201,9 +201,12 @@ def hist_vol(tickers):
     try:
         df = yf.download(tickers, period="1y", interval="1d", auto_adjust=True, progress=False, threads=True)["Close"]
         for tk in tickers:
-            if tk not in df:
-                continue
-            s = df[tk].dropna()
+            s = df[tk].dropna() if tk in df else []
+            if len(s) < 26:   # the bulk download drops one now and then
+                try:
+                    s = yf.Ticker(tk).history(period="1y", auto_adjust=True)["Close"].dropna()
+                except Exception:  # noqa: BLE001
+                    continue
             r = np.log(s / s.shift(1)).dropna().values
             if len(r) < 25:
                 continue
@@ -233,7 +236,35 @@ def ttm_yield(tobj, tk, S):
     return hit / S if hit and S else None
 
 
-def process_ticker(tk, name, grp, now_et):
+def broken_quotes(rows, anchor):
+    """Indexes of rows whose quote breaks no-arbitrage against another strike of
+    the same expiry and side (Yahoo carries stale or adjusted contracts, e.g. an
+    84.51 put bid 8.90 next to an 83.47 put offered at 2.40). Of each clashing
+    pair the one whose IV is further from the realised vol goes."""
+    groups = {}
+    for i, r in enumerate(rows):
+        groups.setdefault((r[0], r[1]), []).append(i)
+    off = lambda i: abs(math.log(rows[i][8] / anchor)) if rows[i][8] else 9.0  # noqa: E731
+    bad = set()
+    for (_, side), ii in groups.items():
+        ii.sort(key=lambda i: rows[i][2])
+        pairs = []
+        for a, i in enumerate(ii):
+            for j in ii[a + 1:]:
+                cheap, rich = (rows[i], rows[j]) if side == "P" else (rows[j], rows[i])
+                if not (cheap[4] and rich[4]):
+                    continue
+                tol = 0.05 + 0.02 * max(rich[3], cheap[3])
+                if cheap[3] > rich[4] + tol or rich[3] - cheap[4] > rows[j][2] - rows[i][2] + tol:
+                    pairs.append((i, j))
+        while pairs:
+            w = max({i for p in pairs for i in p}, key=off)
+            bad.add(w)
+            pairs = [p for p in pairs if w not in p]
+    return bad
+
+
+def process_ticker(tk, name, grp, now_et, hv=None):
     today = now_et.date()
     t0 = time.time()
     tobj = yf.Ticker(tk)
@@ -300,6 +331,11 @@ def process_ticker(tk, name, grp, now_et):
                 rows.append([ei, side, num(K[i], 4), num(bid[i], 3), num(ask[i], 3), num(lastp[i], 3),
                              int(vol[i]), int(oi[i]), num(iv[i], 4), num(delta[i], 4)])
         out_exps.append([exp, days, kind, len(rows) - n_before])
+    bad = broken_quotes(rows, hv or 0.3)
+    if bad:
+        rows = [r for i, r in enumerate(rows) if i not in bad]
+        for ei, e in enumerate(out_exps):
+            e[3] = sum(1 for r in rows if r[0] == ei)
     er, ex = earnings_for(tk, grp)
     prev = num(und.get("regularMarketPreviousClose"))
     mt = und.get("regularMarketTime")
@@ -308,7 +344,7 @@ def process_ticker(tk, name, grp, now_et):
             "updated": datetime.now(timezone.utc).isoformat(timespec="seconds"),
             "spot": {"price": S, "prev": prev, "time": qt, "state": und.get("marketState")},
             "q": round(q, 4), "earn": er, "exdiv": ex, "exps": out_exps, "c": rows}
-    print(f"  {tk:6s} {len(out_exps):2d} exp {len(rows):5d} rows  {time.time()-t0:4.1f}s", flush=True)
+    print(f"  {tk:6s} {len(out_exps):2d} exp {len(rows):5d} rows ({len(bad)} dropped)  {time.time()-t0:4.1f}s", flush=True)
     return data
 
 
@@ -320,11 +356,12 @@ def atm_iv30(data, side):
         days = e[1]
         if days < 3:
             continue
-        cs = [r for r in data["c"] if r[0] == ei and r[1] == side and r[8]]
-        if len(cs) < 2:
-            continue
+        # only strikes near the money; one alone counts if it is really at the money
+        cs = [r for r in data["c"] if r[0] == ei and r[1] == side and r[8] and abs(r[2] / S - 1) <= 0.15]
         cs.sort(key=lambda r: abs(r[2] - S))
-        iv = (cs[0][8] + cs[1][8]) / 2
+        if not cs or (len(cs) == 1 and abs(cs[0][2] / S - 1) > 0.05):
+            continue
+        iv = sum(r[8] for r in cs[:2]) / len(cs[:2])
         pts.append((days, iv))
     if not pts:
         return None
@@ -363,7 +400,8 @@ def main():
     hv = hist_vol([x[0] for x in TICKERS])
     results, fails = {}, []
     with ThreadPoolExecutor(WORKERS) as ex:
-        futs = {ex.submit(process_ticker, tk, nm, g, now_et): tk for tk, nm, g in todo}
+        futs = {ex.submit(process_ticker, tk, nm, g, now_et,
+                          (hv.get(tk) or {}).get("hv60") or (hv.get(tk) or {}).get("hv20")): tk for tk, nm, g in todo}
         for fu in as_completed(futs):
             tk = futs[fu]
             try:
