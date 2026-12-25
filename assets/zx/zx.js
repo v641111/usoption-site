@@ -23,7 +23,20 @@ function nav(){var n=$('nav'),b=$('mbt'),h=$('sheet');if(!n)return;
  addEventListener('scroll',s,{passive:true});s()}
 /* US dollars given in billions */
 function usd(b){return zh?(b>=1000?(b/1000).toFixed(2)+' 万亿':fmt(b*10,0)+' 亿')+'美元':b>=1000?'$'+(b/1000).toFixed(2)+'T':'$'+fmt(b,0)+'B'}
-nav();
+/* What the menu written into each page does not have: entries added after the pages were built, and the third level.
+   Changing the menu in generate_site.py rewrites thousands of pages, so small additions live here and reach every page
+   and sub-site at once. Links follow the one they stand next to, so the domain and the language are its own. */
+var MORE=[['/valuation/','/us/fear-index/','Fear Index','恐慌指数'],['/us/fear-index/','/industry/tesla/','Tesla','特斯拉'],['/gold/','/gold/signals.html','Gold Signals','黄金技术信号']],
+ THIRD={'/industry/tesla/':[['robotaxi.html','Robotaxi','Robotaxi'],['valuation.html','Valuation','估值拆解'],['musk-pay.html','Musk\'s Pay','马斯克薪酬'],['sales.html','Sales','销量'],['fsd.html','FSD','FSD'],['earnings.html','Results','财报'],['stock.html','Shares','股价与大事']]};
+function more(){var g=document.querySelectorAll('.mn .dd,.sheet div>span');if(!g.length)return;
+ function find(b,p){return [].filter.call(b.querySelectorAll('a'),function(a){return a.pathname.replace(/^\/zh/,'')===p})[0]}
+ function link(a,p,t){var u=new URL(a.href),l=document.createElement('a');l.href=(u.origin===location.origin?'':u.origin)+(/^\/zh\//.test(u.pathname)?'/zh':'')+p;l.textContent=t;if(u.origin===location.origin&&l.pathname===location.pathname)l.setAttribute('aria-current','page');return l}
+ [].forEach.call(g,function(b){var top=b.parentNode.querySelector('a'),h=top&&top.pathname.replace(/^\/zh/,'');
+  MORE.forEach(function(m){var a=find(b,m[0]);if(!a||find(b,m[1])||(h!=='/us/'&&h!=='/gold/'))return;a.after(link(a,m[1],T(m[3],m[2])))});
+  if(h==='/industry/')Object.keys(THIRD).forEach(function(k){var a=find(b,k);if(!a)return;var w=document.createElement('div'),d=document.createElement('div');w.className='m3';d.className='d3';a.before(w);w.appendChild(a);w.appendChild(d);THIRD[k].forEach(function(x){d.appendChild(link(a,k+x[0],T(x[2],x[1])))})})});
+ var s=document.createElement('style');s.textContent='.mn .m3{position:relative}.mn .m3>a::before{content:"";display:inline-block;width:6px;height:6px;margin-right:9px;border:solid;border-width:0 0 1.5px 1.5px;transform:rotate(45deg)}.mn .d3{position:absolute;right:100%;top:-10px;min-width:150px;padding:10px;background:var(--ink3);border-radius:var(--r2);opacity:0;visibility:hidden;transition:.18s}.mn .m3:hover .d3,.mn .m3:focus-within .d3{opacity:1;visibility:visible}.mn .d3 a{padding:7px 12px}'+
+  '.sheet .m3{flex-basis:100%;order:1;border:0;padding:0}.sheet .m3>a{font-size:var(--s2);font-weight:400}.sheet .d3{display:flex;flex-wrap:wrap;gap:0 20px;border:0;border-left:2px solid var(--rule);padding:0 0 0 14px}.sheet .m3 .d3 a{font-size:var(--s2);font-weight:400}';document.head.appendChild(s)}
+nav();more();
 function seg(el,fn){el.addEventListener('click',function(e){var b=e.target.closest('button');if(!b)return;[].forEach.call(el.children,function(x){x.classList.toggle('on',x===b)});fn(b.dataset.v)})}
 /* A "save / share" button for one chart, made by the page's own script; share.js, which draws the picture, comes
    with the first click. spec is what ZShare takes. row() sets a heading and its button on one line.
