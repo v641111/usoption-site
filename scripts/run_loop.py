@@ -96,6 +96,30 @@ def quote_time():
         return None
 
 
+PACKS = 8
+
+
+def pack():
+    """data/p0..p7.json: all the chains in eight files, so the page needs about ten requests instead of 165 (Cloudflare blocks an
+    address after 50 in ten seconds). assets/zx/us.js reads them; data/t/<TICKER>.json stays for the one on screen."""
+    D = os.path.join(PUB, "data")
+    try:
+        with open(os.path.join(D, "index.json"), encoding="utf-8") as f:
+            names = [x["t"] for x in json.load(f)["tickers"]]
+        size = -(-len(names) // PACKS)
+        for i in range(PACKS):
+            body = []
+            for t in names[i * size:(i + 1) * size]:
+                p = os.path.join(D, "t", t + ".json")
+                if os.path.exists(p):
+                    with open(p, encoding="utf-8") as f:
+                        body.append(f.read().strip())
+            with open(os.path.join(D, f"p{i}.json"), "w", encoding="utf-8", newline="\n") as f:
+                f.write("[" + ",".join(body) + "]")
+    except Exception as e:  # noqa: BLE001
+        print("packs not written:", e, flush=True)
+
+
 def publish(msg):
     # pick up front-end changes pushed to main since this job started
     run("git", "fetch", "-q", "origin", "main", quiet=True)
@@ -108,6 +132,7 @@ def publish(msg):
             shutil.copytree(f, os.path.join(PUB, f))
         elif os.path.exists(f):
             shutil.copy(f, os.path.join(PUB, f))
+    pack()
     open(os.path.join(PUB, ".nojekyll"), "w").close()
     shutil.rmtree(os.path.join(PUB, ".git"), ignore_errors=True)
     g = lambda *a: run("git", *a, cwd=PUB, quiet=True)  # noqa: E731

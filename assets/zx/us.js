@@ -47,6 +47,9 @@ Opt({title:'美股期权',host:'usoption.zxcapitalgroup.com',key:'zx-usopt-v2',o
  stamp,live:()=>phase()!=='closed',
  status:()=>{const p=phase(),u=idx&&Date.parse(idx.updated),m=u?Math.round((Date.now()-u)/6e4):0,late=p==='open'&&m>35;return {on:p==='open',old:late,a:{open:'交易中',pre:'盘前',after:'盘后',closed:'休市'}[p],t:u?at()+(m<1?'，刚刚':m<60?'，'+m+' 分钟前':'')+(late?'，有延迟':''):'',next:next()+'（美东时间）'}},
  async load(get,force,S,show,soft){this.get=get;const j=await get('data/index.json'),c=!idx||idx.updated!==j.updated;idx=j;build();S.fav=S.fav.filter(t=>L.some(x=>x.id===t));show();let bad=0;
-  if(c||force||Object.keys(R).length<L.length){const q=[S.under,...S.fav,...L.map(t=>t.id)].filter((t,i,a)=>a.indexOf(t)===i),go=async()=>{while(q.length){const t=q.shift();try{inflate(await get('data/t/'+t+'.json'))}catch(e){bad++}soft()}};await Promise.all([1,2,3,4,5,6].map(go))}
+  if(c||force||Object.keys(R).length<L.length){const T=c||force?S.under:null;if(T)try{inflate(await get('data/t/'+T+'.json'));soft()}catch(e){}
+   /* the rest come in eight packs (scripts/run_loop.py, pack); one ticker at a time and slowly only where a pack is missing */
+   const got=new Set([T]);await Promise.all([0,1,2,3,4,5,6,7].map(async i=>{try{(await get('data/p'+i+'.json')).forEach(j=>{inflate(j);got.add(j.t)})}catch(e){}soft()}));
+   for(const t of L.map(t=>t.id).filter(t=>!got.has(t))){try{inflate(await get('data/t/'+t+'.json'))}catch(e){bad++}soft();await new Promise(s=>setTimeout(s,250))}}
   return bad?bad+' 只标的没有读到，稍后自动重试。':j.failed&&j.failed.length?'这一轮没有更新到：'+j.failed.join('、')+'，显示的是上一轮的数据。':''}
 })})();
