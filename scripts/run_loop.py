@@ -27,7 +27,8 @@ ET = ZoneInfo("America/New_York")
 STEP_MIN = 10
 MAX_RUNTIME = timedelta(hours=5, minutes=45)
 PUB = "pub"
-SITE_FILES = ["index.html", "CNAME", "favicon.svg", "robots.txt", "sitemap.xml", "BingSiteAuth.xml", "dc08cf7b03fd7402bd8a1b15c26eb832.txt"]
+SITE_FILES = ["index.html", "CNAME", "favicon.svg", "robots.txt", "sitemap.xml", "BingSiteAuth.xml", "dc08cf7b03fd7402bd8a1b15c26eb832.txt",
+              "assets"]   # a folder: the page's styles and scripts (scripts/build.py)
 HOLIDAYS = {
     "2026-01-01", "2026-01-19", "2026-02-16", "2026-04-03", "2026-05-25", "2026-06-19", "2026-07-03",
     "2026-09-07", "2026-11-26", "2026-12-25",
@@ -102,7 +103,10 @@ def publish(msg):
         run("git", "checkout", "-q", "origin/main", "--", f, quiet=True)
     os.makedirs(PUB, exist_ok=True)
     for f in SITE_FILES:
-        if os.path.exists(f):
+        if os.path.isdir(f):
+            shutil.rmtree(os.path.join(PUB, f), ignore_errors=True)
+            shutil.copytree(f, os.path.join(PUB, f))
+        elif os.path.exists(f):
             shutil.copy(f, os.path.join(PUB, f))
     open(os.path.join(PUB, ".nojekyll"), "w").close()
     shutil.rmtree(os.path.join(PUB, ".git"), ignore_errors=True)
