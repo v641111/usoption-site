@@ -87,7 +87,7 @@ const star=id=>{const on=O.groups&&S.fav.includes(id);return '<button type="butt
 function expiries(R){const m=new Map();R.forEach(r=>{if(!m.has(r.expiry))m.set(r.expiry,{e:r.expiry,days:r.days,kind:r.kind,earn:r.earnIn})});return [...m.values()].sort((a,b)=>a.days-b.days)}
 function chips(E){
  if(exp!=='all'&&!E.some(e=>e.e===exp))exp=(O.defExp(E)||{e:'all'}).e;
- const el=$('exps'),x=el.scrollLeft;el.innerHTML='<button type="button" data-e="all"'+(exp==='all'?' class="on"':'')+'>全部</button>'+E.map(e=>'<button type="button" data-e="'+e.e+'" class="'+(exp===e.e?'on ':'')+(e.earn?'er':'')+'"'+(e.earn?' data-tip="到期前有一次财报"':'')+'>'+O.exp(e.e,e.days>300)+'<small>'+e.days+' 天</small></button>').join('');
+ const el=$('exps'),x=el.scrollLeft;el.innerHTML='<button type="button" data-e="all"'+(exp==='all'?' class="on"':'')+'>全部</button>'+E.map(e=>'<button type="button" data-e="'+e.e+'" class="'+(exp===e.e?'on ':'')+(e.earn?'er':'')+'"'+(e.earn?' data-tip="到期前有一次财报"':'')+'>'+(O.chip||O.exp)(e.e,e.days>300)+'<small>'+e.days+' 天</small></button>').join('');
  el.scrollLeft=x;if(!el.dataset.at||el.dataset.at!==S.under+exp){el.dataset.at=S.under+exp;const b=el.querySelector('.on');if(b&&(b.offsetLeft<el.scrollLeft||b.offsetLeft+b.offsetWidth>el.scrollLeft+el.clientWidth))el.scrollLeft=Math.max(0,b.offsetLeft-120)}}
 function chainRows(){return (rowsFor(S.under)||[]).filter(r=>(exp==='all'||r.expiry===exp)&&(S.mny==='all'||(S.mny==='otm'?r.mny>-1:r.mny<=-1))&&(r.openInterest||0)>=+S.coi)}
 function tipOf(r){return '<b>'+cname(r)+'，'+due(r.expiry)+'</b><br>年化 '+pct(r.yld)+'，持有到期 '+pct(r.yldp,2)+'<br>安全垫 '+pct(r.cushion)+'，行权概率 '+pct(r.prob*100,0)+'<br>权利金 '+O.money(r.premium)+(r.illiq?'<br>报价不全，只供参考':'')}
@@ -146,7 +146,7 @@ function iv(){
 
 /* ---- the contract beside the table ---- */
 function keep(R,near){if(sel){const s=R.find(r=>r.code===sel.code);if(s){sel=s;return}if($('pn').classList.contains('on'))return}
- if(!near){sel=R[0]||null;return}let b=null;R.forEach(r=>{if(r.illiq||r.prob==null||!(r.yld>0))return;if(!b||Math.abs(r.prob-.25)<Math.abs(b.prob-.25))b=r});sel=b||R[0]||null}
+ if(!near){sel=R[0]||null;return}let b=null;R.forEach(r=>{if(r.illiq||r.adj||r.prob==null||!(r.yld>0))return;if(!b||Math.abs(r.prob-.25)<Math.abs(b.prob-.25))b=r});sel=b||R[0]||null}
 function panel(){
  const r=sel,el=$('pn');$('gd').classList.toggle('one',S.view==='iv');if(S.view==='iv')return;if(!r){el.innerHTML='';return}
  const t=tick(r.id),be=r.isPut?-r.cushion:r.cushion,cov=!r.isPut&&S.margin==='cash',base=r.isPut?O.downs:O.ups,mv=base.filter(x=>Math.abs(x-be)>.3).concat(be).sort((a,b)=>a-b);
