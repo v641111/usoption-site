@@ -36,3 +36,16 @@ function share(label,spec){var b=document.createElement('button');b.type='button
   lib.then(function(){ZShare(b,function(){var s=spec();if(typeof s!=='string'&&!s.url)s.url='zxcapitalgroup.com'+location.pathname.replace(/(index)?\.html$/,'').replace(/\/$/,'');return s});b.click()},function(){})};return b}
 function row(h,b){var d=document.createElement('div');d.className='shrow';h.parentNode.insertBefore(d,h);d.appendChild(h);d.appendChild(b)}
 return {share:share,row:row,zh:zh,T:T,usd:usd,$:$,fmt:fmt,pc:pc,cl:cl,mix:mix,tone:tone,tip:tip,squares:squares,seg:seg,still:matchMedia('(prefers-reduced-motion:reduce)').matches}})();
+/* A long passage or a table copied from the page carries its source along; short bits and form fields copy untouched. */
+document.addEventListener('copy',function(e){try{
+ if(e.defaultPrevented||!e.clipboardData)return;
+ var s=getSelection(),a=document.activeElement;if(!s||!s.rangeCount||a&&/^(INPUT|TEXTAREA)$/.test(a.tagName))return;
+ var t=s.toString(),n=t.replace(/\s/g,'').length;if(n<(Z.zh?60:140))return;
+ var r=s.getRangeAt(0),d=document.createElement('div'),u=location.origin+location.pathname,b=Z.zh?'珍兴资本':'ZX Capital',l=Z.zh?'来源：':'Source: ',p=document.createElement('p'),k=document.createElement('a');
+ d.appendChild(r.cloneContents());
+ [].forEach.call(d.querySelectorAll('script,style,button,svg,canvas'),function(x){x.remove()});
+ if(!d.querySelector('table')&&d.querySelector('tr,td,th')){var w=document.createElement('table');if(!d.querySelector('tr')){var q=document.createElement('tr');while(d.firstChild)q.appendChild(d.firstChild);d.appendChild(q)}while(d.firstChild)w.appendChild(d.firstChild);d.appendChild(w)}
+ k.href=u;k.textContent=b+' '+u;p.appendChild(document.createTextNode(l));p.appendChild(k);d.appendChild(p);
+ [].forEach.call(d.querySelectorAll('a[href]'),function(x){x.setAttribute('href',x.href)});
+ e.clipboardData.setData('text/plain',t+'\n\n'+l+b+' '+u);e.clipboardData.setData('text/html',d.innerHTML);e.preventDefault();
+ if(window.gtag)gtag('event','copy_text',{chars:n})}catch(x){}});
