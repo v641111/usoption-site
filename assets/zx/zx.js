@@ -26,7 +26,7 @@ function usd(b){return zh?(b>=1000?(b/1000).toFixed(2)+' 万亿':fmt(b*10,0)+' �
 /* What the menu written into each page does not have: entries added after the pages were built, and the third level.
    Changing the menu in generate_site.py rewrites thousands of pages, so small additions live here and reach every page
    and sub-site at once. Links follow the one they stand next to, so the domain and the language are its own. */
-var MORE=[['/valuation/','/us/fear-index/','Fear Index','恐慌指数'],['/us/fear-index/','/industry/tesla/','Tesla','特斯拉'],['/gold/','/gold/signals.html','Gold Signals','黄金技术信号']],
+var MORE=[['/valuation/','/us/fear-index/','Fear Index','恐慌指数'],['/gold/','/gold/signals.html','Gold Signals','黄金技术信号']],
  THIRD={'/industry/tesla/':[['robotaxi.html','Robotaxi','Robotaxi'],['valuation.html','Valuation','估值拆解'],['musk-pay.html','Musk\'s Pay','马斯克薪酬'],['sales.html','Sales','销量'],['fsd.html','FSD','FSD'],['earnings.html','Results','财报'],['stock.html','Shares','股价与大事']],
  '/industry/memory/':[['dram.html','DRAM Prices','DRAM 价格'],['nand.html','NAND Prices','NAND 价格'],['hbm.html','HBM','HBM'],['cycle.html','Cycle & Supply','供需周期'],['makers.html','Makers','厂商财报'],['stocks.html','Memory Stocks','存储股'],['news.html','News','动态']]};
 function more(){var g=document.querySelectorAll('.mn .dd,.sheet div>span');if(!g.length)return;
